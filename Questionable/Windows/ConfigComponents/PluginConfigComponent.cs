@@ -22,7 +22,8 @@ internal sealed class PluginConfigComponent
     IFramework framework,
     ILogger<PluginConfigComponent> logger,
     AutomatonIpc automatonIpc,
-    PandorasBoxIpc pandorasBoxIpc) : ConfigComponent(pluginInterface, configuration)
+    PandorasBoxIpc pandorasBoxIpc,
+    BossModIpc bossModIpc) : ConfigComponent(pluginInterface, configuration)
 {
     private const string NightmareXivRepositoryUrl =
         "https://github.com/NightmareXIV/MyDalamudPlugins/raw/main/pluginmaster.json";
@@ -317,7 +318,11 @@ internal sealed class PluginConfigComponent
     {
         ImGui.Spacing();
 
-        PluginInfo plugin = CombatPlugins[combatModule];
+        PluginInfo plugin = combatModule == ECombatModule.BossMod && bossModIpc.RebornSelected
+            ? new("BossMod Reborn", "BossModReborn", "Experimental combat and quest-battle support in this fork",
+                new("https://github.com/FFXIV-CombatReborn/BossmodReborn"),
+                new("https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json"), "/bmr")
+            : CombatPlugins[combatModule];
         using (ImRaii.PushId("plugin_" + plugin.DisplayName))
         {
             IExposedPlugin? installedPlugin = FindInstalledPlugin(plugin, requireLoaded: false);

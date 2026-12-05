@@ -105,7 +105,31 @@ For rotation/combat automation, select one of these plugins. Questionable recomm
 A plugin that provides boss fight radar, auto-rotation, cooldown planning, and AI. All of its modules can be toggled individually.
 
 > [!WARNING]
-> Forks of Boss Mod, such as BossMod Reborn, are not supported by Questionable, and will likely lead to issues.
+> This fork adds experimental BossMod Reborn support. Upstream Questionable does not support Reborn. Load only one BossMod variant at a time; both publish the same IPC names.
+
+With Reborn loaded, the Boss Mod combat option displays **BossMod Reborn** and opens `/bmr`. Quest Battles uses the loaded BossMod variant, independently of the normal combat solver (including RSR). This does not make RSR the solo quest-battle rotation provider or change AutoDuty's configuration.
+
+Reborn uses `/bmrai off`, its `List<string>` configuration IPC, and the optional `BossMod.ObstacleMap.ClearTempMap` API instead of original-only chat commands. The shared combat modules are used in separate `Questionable ... - Reborn` presets. Rejected preset creation/activation stops setup. Quest-battle settings are restored after the run, including when the duty switches between multiple presets. Loading both variants blocks BossMod automation.
+
+### Fork validation and testing
+
+Run `dotnet run --project Questionable.CompatibilityChecks` for transport-independent checks of the actual integration source. The harness substitutes the plugin transport and game services; it does not validate the game runtime or real preset deserialization. All preset module names were checked against Reborn source commit `3014155f0cd118ad3ba30028bf768f142b5c2232`.
+
+The full Release build currently requires a valid Six Labors ImageSharp license (`SIXLABORS_LICENSE_KEY`). With that secret configured, use:
+
+```sh
+dotnet build Questionable/Questionable.csproj -c Release -m:1 -p:Platform=x64 -p:EnableWindowsTargeting=true -p:DalamudLibPath=/path/to/dalamud/
+```
+
+In-game testing is pending:
+
+1. Load only Reborn and confirm detection in Dependencies. Select BossMod combat for an overworld quest; verify targeting, actions, stopping, and no unknown-command messages.
+2. Select RSR for normal combat and enable Quest Battles. Run a supported solo duty; confirm Reborn activates its quest-battle preset, handles positioning/actions, and completes scripted transitions without concurrent RSR actions.
+3. Test duty completion, cancellation, and a failed/retried duty. Confirm the active Questionable preset clears and the original `EnableQuestBattles` / `ClearPresetOnCombatEnd` settings are restored after multiple phase changes.
+4. Verify AutoDuty's separate rotation configuration still works. Questionable cleanup must leave unrelated presets alone.
+5. Reload with original Boss Mod only and check its existing behavior. Load both variants to confirm the conflict notice and refusal to start BossMod automation.
+
+AI assistance: this fork change was prepared using OpenAI Codex. Human review and in-game validation are pending; no compatibility guarantee or release is implied.
 
 - ### [Wrath Combo](https://github.com/PunishXIV/WrathCombo)
 Wrath Combo is a heavily enhanced version of the XIVCombo plugin, offering highly customisable features and options to allow users to have their rotations be as complex or simple as possible, even to the point of a single button; for PvE, PvP, and more.

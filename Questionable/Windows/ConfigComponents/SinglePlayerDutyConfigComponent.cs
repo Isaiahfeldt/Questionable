@@ -249,7 +249,7 @@ internal sealed class SinglePlayerDutyConfigComponent : ConfigComponent
         var wrap = ImRaii.TextWrapPos(Size.X + 10);
 
         bool runSoloInstancesWithBossMod = Configuration.SinglePlayerDuties.RunSoloInstancesWithBossMod;
-        if (ImGui.Checkbox(_L("Run quest battles with BossMod"), ref runSoloInstancesWithBossMod))
+        if (ImGui.Checkbox(_L("Run quest battles with Boss Mod / Reborn"), ref runSoloInstancesWithBossMod))
         {
             Configuration.SinglePlayerDuties.RunSoloInstancesWithBossMod = runSoloInstancesWithBossMod;
             Save();
@@ -263,7 +263,7 @@ internal sealed class SinglePlayerDutyConfigComponent : ConfigComponent
                 ImGui.BulletText(_L("Will always use BossMod for combat (ignoring the configured combat module)."));
                 ImGui.BulletText(_L("Only a small subset of quest battles have been tested - most of which are in the MSQ."));
                 ImGui.BulletText(_L("It will always try to start at 'Very Easy' difficulty, including the first attempt."));
-                ImGui.BulletText(_L("BossMod forks (such as Reborn) are NOT COMPATIBLE with Questionable."));
+                ImGui.BulletText(_L("BossMod Reborn support is experimental in this fork. Load only one BossMod variant."));
             }
 
 #if false
