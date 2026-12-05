@@ -1,21 +1,15 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
-using Lumina.Data.Files;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
 
 namespace Questionable.Windows.Common.Ui;
 
 [RegisterSingleton]
 internal sealed class GameIcons(
     Configuration configuration,
-    IDataManager dataManager,
     ITextureProvider textureProvider,
     ILogger<GameIcons> logger) : IDisposable
 {
-    private readonly Dictionary<(uint IconId, int Size), IDalamudTextureWrap?> _cache = [];
     private bool _enabled;
     private DateTime _enabledChecked = DateTime.MinValue;
     public bool Enabled
@@ -45,43 +39,21 @@ internal sealed class GameIcons(
 
     private IDalamudTextureWrap? Get(uint iconId, int size)
     {
-        if (_cache.TryGetValue((iconId, size), out IDalamudTextureWrap? cached))
-            return cached;
-
-        IDalamudTextureWrap? texture = null;
         try
         {
-            if (textureProvider.TryGetIconPath(new GameIconLookup(iconId), out string? path) &&
-                dataManager.GetFile<TexFile>(path) is { } file)
-                texture = Resample(file, iconId, size);
+            // Dalamud owns and caches this shared texture. ImGui scales it to the
+            // requested display size; do not dispose the borrowed wrapper.
+            return textureProvider.GetFromGameIcon(new GameIconLookup(iconId)).GetWrapOrDefault();
         }
         catch (Exception e)
         {
-            logger.LogWarning(e, "Could not resample icon {IconId} to {Size}px", iconId, size);
+            logger.LogWarning(e, "Could not load icon {IconId}", iconId);
+            return null;
         }
-
-        _cache[(iconId, size)] = texture;
-        return texture;
-    }
-
-    private IDalamudTextureWrap Resample(TexFile file, uint iconId, int size)
-    {
-        // these are bgra, not rgba
-        using Image<Bgra32> image =
-            Image.LoadPixelData<Bgra32>(file.ImageData, file.Header.Width, file.Header.Height);
-        image.Mutate(x => x.Resize(size, size, KnownResamplers.Lanczos3));
-
-        byte[] bitmap = new byte[size * size * 4];
-        image.CopyPixelDataTo(bitmap);
-
-        return textureProvider.CreateFromRaw(RawImageSpecification.Bgra32(size, size), bitmap,
-            $"Questionable icon {iconId}@{size}");
     }
 
     public void Dispose()
     {
-        foreach (IDalamudTextureWrap? texture in _cache.Values)
-            texture?.Dispose();
-        _cache.Clear();
+        // Shared textures are owned by Dalamud.
     }
 }
