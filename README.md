@@ -115,7 +115,7 @@ Reborn uses `/bmrai off`, its `List<string>` configuration IPC, and the optional
 
 Run `dotnet run --project Questionable.CompatibilityChecks` for transport-independent checks of the actual integration source. The harness substitutes the plugin transport and game services; it does not validate the game runtime or real preset deserialization. All preset module names were checked against Reborn source commit `3014155f0cd118ad3ba30028bf768f142b5c2232`.
 
-The full Release build currently requires a valid Six Labors ImageSharp license (`SIXLABORS_LICENSE_KEY`). With that secret configured, use:
+Version **15.756.3.65** replaces ImageSharp icon resizing with Dalamud-owned shared icon textures, removing the licensed build dependency. ImGui scales the icons at draw time; check their appearance in-game. Build with:
 
 ```sh
 dotnet build Questionable/Questionable.csproj -c Release -m:1 -p:Platform=x64 -p:EnableWindowsTargeting=true -p:DalamudLibPath=/path/to/dalamud/
@@ -129,7 +129,7 @@ In-game testing is pending:
 4. Verify AutoDuty's separate rotation configuration still works. Questionable cleanup must leave unrelated presets alone.
 5. Reload with original Boss Mod only and check its existing behavior. Load both variants to confirm the conflict notice and refusal to start BossMod automation.
 
-AI assistance: this fork change was prepared using OpenAI Codex. Human review and in-game validation are pending; no compatibility guarantee or release is implied.
+AI assistance: these fork changes were prepared using OpenAI Codex. In-game validation remains pending. Version 15.756.3.65 is distributed for testing through [Isaiahfeldt/ffxiv](https://github.com/Isaiahfeldt/ffxiv).
 
 - ### [Wrath Combo](https://github.com/PunishXIV/WrathCombo)
 Wrath Combo is a heavily enhanced version of the XIVCombo plugin, offering highly customisable features and options to allow users to have their rotations be as complex or simple as possible, even to the point of a single button; for PvE, PvP, and more.

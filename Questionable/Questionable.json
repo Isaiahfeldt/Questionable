@@ -1,4 +1,4 @@
-﻿{
+{
   "Name": "Questionable",
   "Author": "the Puni.sh Quest Squad",
   "Punchline": "A tiny quest helper plugin.",
@@ -9,5 +9,6 @@
   ],
   "RepoUrl": "https://github.com/Isaiahfeldt/Questionable",
   "IconUrl": "https://puni.sh/api/plugins/icon/94",
-  "DalamudApiLevel": 15
+  "DalamudApiLevel": 15,
+  "Changelog": "Isaiahfeldt fork: experimental BossMod Reborn combat and solo quest-battle support. Uses Dalamud shared quest icons. In-game testing required."
 }
