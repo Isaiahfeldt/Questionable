@@ -129,6 +129,8 @@ In-game testing is pending:
 4. Verify AutoDuty's separate rotation configuration still works. Questionable cleanup must leave unrelated presets alone.
 5. Reload with original Boss Mod only and check its existing behavior. Load both variants to confirm the conflict notice and refusal to start BossMod automation.
 
+Version **15.756.3.66** merges upstream 15.756.3.65 (Starlight Celebration 2026 quests, 2026-12-21 sync); the fork patches are unchanged.
+
 AI assistance: these fork changes were prepared using OpenAI Codex. In-game validation remains pending. Version 15.756.3.65 is distributed for testing through [Isaiahfeldt/ffxiv](https://github.com/Isaiahfeldt/ffxiv).
 
 - ### [Wrath Combo](https://github.com/PunishXIV/WrathCombo)
