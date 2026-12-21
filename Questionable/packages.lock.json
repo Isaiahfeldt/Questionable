@@ -157,7 +157,7 @@
       "gatheringpaths": {
         "type": "Project",
         "dependencies": {
-          "Questionable.Model": "[15.756.3.65, )"
+          "Questionable.Model": "[15.756.3.66, )"
         }
       },
       "questionable.model": {
@@ -166,7 +166,7 @@
       "questpaths": {
         "type": "Project",
         "dependencies": {
-          "Questionable.Model": "[15.756.3.65, )"
+          "Questionable.Model": "[15.756.3.66, )"
         }
       }
     }
