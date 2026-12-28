@@ -222,7 +222,7 @@ internal sealed class PluginConfigComponent
                     _configuration.General.CombatModule = modules[i];
                     _pluginInterface.SavePluginConfig(_configuration);
                 }
-            }, _L("Questionable is built and tested with Boss Mod. Wrath Combo is there for compatibility and testing. With Rotation Solver Reborn, Questionable walks to enemies but doesn't dodge."));
+            }, _L("Questionable is built and tested with Boss Mod. Wrath Combo is there for compatibility and testing. Rotation Solver Reborn is experimental; Boss Mod or Boss Mod Reborn moves and dodges for it."));
         }
 
         if (!IsCombatPluginReady())

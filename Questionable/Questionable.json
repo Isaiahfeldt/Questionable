@@ -10,5 +10,5 @@
   "RepoUrl": "https://github.com/Isaiahfeldt/Questionable",
   "IconUrl": "https://puni.sh/api/plugins/icon/94",
   "DalamudApiLevel": 15,
-  "Changelog": "Isaiahfeldt fork: synced with upstream 16.1.0.6. Rotation Solver Reborn is back as a combat plugin and works with BossMod Reborn loaded. With Wrath Combo, BossMod Reborn moves the character. In-game testing required."
+  "Changelog": "Isaiahfeldt fork: synced with upstream 16.1.0.6. Rotation Solver Reborn is back as a combat plugin. BossMod Reborn moves and dodges while Rotation Solver or Wrath Combo attacks. In-game testing required."
 }

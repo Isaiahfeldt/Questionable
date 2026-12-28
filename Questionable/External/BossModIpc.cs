@@ -53,7 +53,11 @@ internal sealed class BossModIpc : Ipc, IDisposable
         _commandManager = commandManager;
         _logger = logger;
         _disposalTokens = EzIPC.Init(this, PluginName, SafeWrapper.None);
-        Reborn = new(commandManager, logger);
+        Reborn = new(commandManager, logger)
+        {
+            PickRotation = () => Rotations.GetValueOrDefault(_configuration.General.CombatModule) ??
+                Rotations.GetValueOrDefault(ECombatModule.WrathCombo),
+        };
     }
 
     private readonly IChatGui _chatGui;
@@ -62,6 +66,7 @@ internal sealed class BossModIpc : Ipc, IDisposable
     private bool _removePending;
 
     internal RebornControl Reborn { get; }
+    internal Dictionary<ECombatModule, IQuestBattleRotation> Rotations { get; } = [];
 
     public bool HasQuestBattle => _session is { IsQuestBattle: true } || Reborn.HasQuestBattle;
     public bool HasPendingCleanup => _session is { Stopping: true } || Reborn.HasPendingCleanup;
@@ -555,10 +560,7 @@ internal sealed class BossModIpc : Ipc, IDisposable
 
     public bool CanRunQuestBattle(ElementId questId, SinglePlayerDutyOptions? dutyOptions)
     {
-        // With Rotation Solver, Questionable leaves Reborn alone.
-        if (UsesReborn
-                ? _configuration.General.CombatModule == ECombatModule.RotationSolverReborn || !Reborn.CanRunQuestBattle()
-                : !IsSupported())
+        if (UsesReborn ? !Reborn.CanRunQuestBattle() : !IsSupported())
             return false;
 
         if (!_configuration.SinglePlayerDuties.RunSoloInstancesWithBossMod)

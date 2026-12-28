@@ -19,6 +19,7 @@ public sealed class RebornControlTests : IDisposable
     private readonly RebornControl.Endpoints _current;
     private readonly RebornControl.Endpoints _old;
     private readonly RebornControl _reborn;
+    private IQuestBattleRotation? _picked;
     private bool _loaded = true;
     private bool _enabled;
     private bool _failClear;
@@ -29,10 +30,11 @@ public sealed class RebornControlTests : IDisposable
         NoPluginsInstalled.Ensure();
         _current = new("BossModReborn");
         _old = new("BossMod");
+        _picked = _wrath;
         _wrath.IsReady().Returns(true);
         _wrath.StartRotation().Returns(true);
         _wrath.StopRotation().Returns(true);
-        _reborn = new(_commands, NullLogger.Instance, _current, _old) { IsLoaded = () => _loaded, Rotation = _wrath };
+        _reborn = new(_commands, NullLogger.Instance, _current, _old) { IsLoaded = () => _loaded, PickRotation = () => _picked };
     }
 
     public void Dispose() => _reborn.Dispose();
@@ -106,6 +108,19 @@ public sealed class RebornControlTests : IDisposable
         Assert.Empty(_overrides);
         _wrath.IsReady().Returns(false);
         Assert.False(_reborn.CanRunQuestBattle());
+    }
+
+    [Fact]
+    public void QuestBattle_StopsRotationItStarted()
+    {
+        UseCurrent();
+        _reborn.Start(questBattle: true);
+        _picked = Substitute.For<IQuestBattleRotation>();
+
+        Assert.True(_reborn.Stop());
+
+        _wrath.Received(1).StopRotation();
+        _picked.DidNotReceive().StopRotation();
     }
 
     [Fact]

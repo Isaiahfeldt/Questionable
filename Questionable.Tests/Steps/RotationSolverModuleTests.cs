@@ -21,6 +21,9 @@ public sealed class RotationSolverModuleTests : IDisposable
     private bool _loaded = true;
     private bool _active;
     private bool _fail;
+    private bool _canMove = true;
+    private bool _moving;
+    private bool _failStopMoving;
 
     private static readonly CombatController.CombatData Fight = new()
     {
@@ -40,6 +43,16 @@ public sealed class RotationSolverModuleTests : IDisposable
         _module = new(_configuration, Substitute.For<IFramework>(), NullLogger<RotationSolverModule>.Instance)
         {
             IsLoaded = () => _loaded,
+            CanMove = () => _canMove,
+            StartMoving = () => _moving = true,
+            VerifyMoving = () => Assert.True(_moving),
+            StopMoving = () =>
+            {
+                if (_failStopMoving)
+                    return false;
+                _moving = false;
+                return true;
+            },
         };
         _module.IsActive = () => _active;
         _module.ChangeMode = mode =>
@@ -60,6 +73,47 @@ public sealed class RotationSolverModuleTests : IDisposable
         Assert.True(_module.Stop());
 
         Assert.Equal([RotationSolverModule.EMode.Henched, RotationSolverModule.EMode.Off], _modes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Fight_BossModMovesWhenLoaded(bool canMove)
+    {
+        _canMove = canMove;
+
+        Assert.True(_module.Start(Fight));
+        _module.VerifyActive();
+        Assert.Equal(canMove, _moving);
+        Assert.Equal(canMove, _module.MovesPlayer);
+
+        Assert.True(_module.Stop());
+        Assert.False(_moving);
+        Assert.False(_module.MovesPlayer);
+    }
+
+    [Fact]
+    public void FailedMovementStop_IsRetried()
+    {
+        _module.Start(Fight);
+        _failStopMoving = true;
+        Assert.False(_module.Stop());
+        Assert.False(_active);
+
+        _failStopMoving = false;
+        Assert.True(_module.Stop());
+        Assert.False(_moving);
+    }
+
+    [Fact]
+    public void QuestBattle_OnlyAttacks()
+    {
+        Assert.True(_module.StartRotation());
+        Assert.True(_active);
+        Assert.False(_moving);
+
+        Assert.True(_module.StopRotation());
+        Assert.False(_active);
     }
 
     [Fact]

@@ -60,26 +60,23 @@ Version **16.1.0.7** merges upstream 16.1.0.6 (2026-12-27 sync). Upstream droppe
 
 ### BossMod Reborn
 
-Reborn removed its combat rotations, so the earlier preset-based patch no longer works. Questionable now starts with Reborn loaded instead of Boss Mod, as long as another plugin attacks. Pick it on the Basics page:
+Reborn removed its combat rotations, so the earlier preset-based patch no longer works. Questionable now starts with Reborn loaded instead of Boss Mod, and Reborn moves the character and dodges while **Rotation Solver Reborn or Wrath Combo attacks**. Pick one of them on the Basics page.
 
-| | Rotation Solver Reborn | Wrath Combo |
+| | Reborn 7.5.8.39 | Later Reborn versions (`BossModReborn.*` IPC) |
 |---|---|---|
-| Reborn | Left alone, so its radar and hints work as usual | Moves the character and dodges |
-| Quest fights in the open world | Yes, Questionable walks to the enemy but doesn't dodge | Yes |
-| Quest battles (solo duties) | No, do them yourself | Only on Reborn versions newer than 7.5.8.39 |
+| Quest fights in the open world | Yes | Yes |
+| Quest battles (solo duties) | No, do them yourself | Yes, Reborn also picks targets |
 
 Dungeons and trials go to AutoDuty, which controls Reborn, Rotation Solver and vnavmesh itself. AutoDuty needs vnavmesh loaded, next to the MappingTheRealm that Questionable travels with.
 
-Upstream removed Rotation Solver; this fork adds it back in `Questionable/External/RotationSolverModule.cs`. It is switched off after each fight, even if you had turned it on yourself.
+Upstream removed Rotation Solver; this fork adds it back in `Questionable/External/RotationSolverModule.cs`. It is switched off after each fight, even if you had turned it on yourself. Without Boss Mod or Reborn loaded, Questionable walks to enemies itself and doesn't dodge.
 
-With Wrath Combo, Reborn's settings are only overridden temporarily and are released when the fight ends. On 7.5.8.39 its automovement is always switched off afterwards, because that version can't report whether it was on. The code is in `Questionable/External/RebornControl.cs`.
+Reborn's settings are only overridden temporarily and are released when the fight ends. On 7.5.8.39 its automovement is always switched off afterwards, because that version can't report whether it was on. The code is in `Questionable/External/RebornControl.cs`.
 
-To test in-game with Reborn and Rotation Solver: run a quest with an open-world fight, and check that the character walks to the enemy, Rotation Solver attacks it, and it switches off afterwards.
-
-To test in-game with Reborn and Wrath Combo:
+To test in-game with Reborn and Rotation Solver or Wrath Combo:
 
 1. Run a quest with an open-world fight. Check that the character walks to the enemy, dodges and attacks, and that automovement stops afterwards.
-2. Stop Questionable in the middle of a fight and check that Reborn's and Wrath Combo's settings return to normal.
+2. Stop Questionable in the middle of a fight and check that Reborn's and the combat plugin's settings return to normal.
 3. On a later Reborn version, run a quest battle on your own job and one where you play another character.
 4. Load only the original Boss Mod and check that it still works as before.
 

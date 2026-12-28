@@ -3,11 +3,11 @@
 namespace Questionable.External;
 
 /// <summary>
-/// Rotation Solver Reborn attacks the target Questionable picked, and Questionable walks to it.
-/// Boss Mod and Boss Mod Reborn are left alone.
+/// Rotation Solver Reborn attacks the target Questionable picked while Boss Mod or Boss Mod Reborn moves and dodges.
+/// With neither loaded, Questionable walks to the target.
 /// </summary>
 [RegisterSingleton<ICombatModule, RotationSolverModule>(Duplicate = DuplicateStrategy.Append)]
-internal sealed class RotationSolverModule : ICombatModule, IDisposable
+internal sealed class RotationSolverModule : ICombatModule, IQuestBattleRotation, IDisposable
 {
     internal const string PluginName = "RotationSolver";
     private static readonly TimeSpan RetryEvery = TimeSpan.FromSeconds(1);
@@ -31,7 +31,17 @@ internal sealed class RotationSolverModule : ICombatModule, IDisposable
     private bool _paused;
     private bool _stopFailureLogged;
 
-    public RotationSolverModule(Configuration configuration, IFramework framework, ILogger<RotationSolverModule> logger)
+    public RotationSolverModule(Configuration configuration, IFramework framework, ILogger<RotationSolverModule> logger,
+        BossModIpc bossModIpc) : this(configuration, framework, logger)
+    {
+        bossModIpc.Rotations[ECombatModule.RotationSolverReborn] = this;
+        CanMove = () => BossModIpc.IsRebornLoaded || bossModIpc.IsLoaded();
+        StartMoving = () => bossModIpc.SetActivePreset(BossModIpc.EPreset.Passive);
+        VerifyMoving = bossModIpc.VerifyPreset;
+        StopMoving = bossModIpc.StopPreset;
+    }
+
+    internal RotationSolverModule(Configuration configuration, IFramework framework, ILogger<RotationSolverModule> logger)
     {
         _configuration = configuration;
         _framework = framework;
@@ -41,10 +51,19 @@ internal sealed class RotationSolverModule : ICombatModule, IDisposable
 
     internal Func<bool> IsLoaded { get; init; } = () => Ipc.IsPluginLoaded(PluginName);
 
+    internal Func<bool> CanMove { get; init; } = () => false;
+    internal Action StartMoving { get; init; } = () => { };
+    internal Action VerifyMoving { get; init; } = () => { };
+    internal Func<bool> StopMoving { get; init; } = () => true;
+
     public string Name => "Rotation Solver Reborn";
 
+    public bool MovesPlayer { get; private set; }
+
     public bool CanHandleFight(CombatController.CombatData combatData) =>
-        _configuration.General.CombatModule == ECombatModule.RotationSolverReborn && IsLoaded() &&
+        _configuration.General.CombatModule == ECombatModule.RotationSolverReborn && IsReady();
+
+    public bool IsReady() => IsLoaded() &&
         IpcInvoke.SafeFunc(() =>
         {
             _ = IsActive();
@@ -52,6 +71,14 @@ internal sealed class RotationSolverModule : ICombatModule, IDisposable
         }, fallback: false);
 
     public bool Start(CombatController.CombatData combatData)
+    {
+        MovesPlayer = CanMove();
+        if (MovesPlayer)
+            StartMoving();
+        return StartRotation();
+    }
+
+    public bool StartRotation()
     {
         _paused = false;
         _stopFailureLogged = false;
@@ -71,6 +98,15 @@ internal sealed class RotationSolverModule : ICombatModule, IDisposable
 
     public bool Stop()
     {
+        bool stopped = StopRotation();
+        if (!StopMoving())
+            return false;
+        MovesPlayer = false;
+        return stopped;
+    }
+
+    public bool StopRotation()
+    {
         if (!_started)
             return true;
         if (IsLoaded() && !SetMode(EMode.Off))
@@ -80,6 +116,13 @@ internal sealed class RotationSolverModule : ICombatModule, IDisposable
     }
 
     public void VerifyActive()
+    {
+        if (MovesPlayer)
+            VerifyMoving();
+        VerifyRotation();
+    }
+
+    public void VerifyRotation()
     {
         if (!IsLoaded())
             throw NeedsPlayerException.PluginMissing(PluginName, _LE("combat"));

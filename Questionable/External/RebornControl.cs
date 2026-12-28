@@ -5,6 +5,7 @@ namespace Questionable.External;
 /// <summary>Attacks while Boss Mod Reborn moves and targets in a quest battle.</summary>
 internal interface IQuestBattleRotation
 {
+    string Name { get; }
     bool IsReady();
     bool StartRotation();
     bool StopRotation();
@@ -12,7 +13,7 @@ internal interface IQuestBattleRotation
 }
 
 /// <summary>
-/// Lets Boss Mod Reborn move the player. Reborn has no combat rotations, so Wrath Combo attacks.
+/// Lets Boss Mod Reborn move the player. Reborn has no combat rotations, so the picked combat plugin attacks.
 /// Every setting is a temporary override, which Reborn never saves and drops by owner.
 /// </summary>
 internal sealed class RebornControl : IDisposable
@@ -73,14 +74,15 @@ internal sealed class RebornControl : IDisposable
 
     internal Func<bool> IsLoaded { get; init; } = () => Ipc.IsPluginLoaded(PluginName);
 
-    public IQuestBattleRotation? Rotation { get; set; }
+    /// <summary>The rotation for the combat plugin picked right now; a running quest battle keeps its own.</summary>
+    internal Func<IQuestBattleRotation?> PickRotation { get; init; } = () => null;
 
     public bool IsActive => _session != null;
     public bool HasQuestBattle => _session is { QuestBattle: true };
     public bool HasPendingCleanup => _session is { Stopping: true };
     public LocalText? Reason => _session?.Reason;
 
-    public bool CanRunQuestBattle() => _current.Answers() && Rotation?.IsReady() == true;
+    public bool CanRunQuestBattle() => _current.Answers() && PickRotation()?.IsReady() == true;
 
     public void Start(bool questBattle)
     {
@@ -100,13 +102,13 @@ internal sealed class RebornControl : IDisposable
         if (questBattle && endpoints != _current)
             throw new NeedsPlayerException(_LE("This version of Boss Mod Reborn can't run quest battles for Questionable. Update it, or do this one yourself."));
 
-        Session session = _session = new(endpoints, questBattle);
+        Session session = _session = new(endpoints, questBattle, questBattle ? PickRotation() : null);
         try
         {
             session.WasEnabled = endpoints == _current && endpoints.IsEnabled();
             Apply(session);
-            if (questBattle && Rotation?.StartRotation() != true)
-                throw new NeedsPlayerException(_LE("With Boss Mod Reborn, quest battles need Wrath Combo to attack, and it didn't start. Check it on the Plugins page."));
+            if (questBattle && session.Rotation?.StartRotation() != true)
+                throw new NeedsPlayerException(_LE("With Boss Mod Reborn, quest battles need Rotation Solver Reborn or Wrath Combo to attack, and it didn't start. Check it on the Plugins page."));
         }
         catch (Exception e)
         {
@@ -131,8 +133,7 @@ internal sealed class RebornControl : IDisposable
             // Reborn turns its movement off by itself, and a reload forgets the overrides.
             if (_sinceRefresh.Elapsed >= RefreshEvery)
                 Apply(session);
-            if (session.QuestBattle)
-                Rotation?.VerifyRotation();
+            session.Rotation?.VerifyRotation();
         }
         catch (Exception e)
         {
@@ -149,7 +150,7 @@ internal sealed class RebornControl : IDisposable
         if (_session is not { } session)
             return true;
         session.Stopping = true;
-        bool released = !session.QuestBattle || Rotation?.StopRotation() != false;
+        bool released = session.Rotation?.StopRotation() != false;
         try
         {
             // An unloaded Reborn took its overrides with it.
@@ -174,7 +175,7 @@ internal sealed class RebornControl : IDisposable
 
         if (!released)
         {
-            session.Reason ??= _LE("Waiting for Wrath Combo to stop.");
+            session.Reason ??= _LE("Waiting for {0} to stop.", session.Rotation!.Name);
             return false;
         }
 
@@ -213,10 +214,11 @@ internal sealed class RebornControl : IDisposable
         _old.Dispose();
     }
 
-    private sealed class Session(Endpoints endpoints, bool questBattle)
+    private sealed class Session(Endpoints endpoints, bool questBattle, IQuestBattleRotation? rotation)
     {
         public Endpoints Endpoints { get; } = endpoints;
         public bool QuestBattle { get; } = questBattle;
+        public IQuestBattleRotation? Rotation { get; } = rotation;
         public bool WasEnabled { get; set; }
         public bool CommandSent { get; set; }
         public bool Stopping { get; set; }

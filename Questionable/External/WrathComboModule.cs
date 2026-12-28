@@ -33,7 +33,7 @@ internal sealed class WrathComboModule : ICombatModule, IQuestBattleRotation, ID
         _configuration = configuration;
         _framework = framework;
         _bossModIpc = bossModIpc;
-        _bossModIpc.Reborn.Rotation = this;
+        _bossModIpc.Rotations[ECombatModule.WrathCombo] = this;
 
         _callback =
             pluginInterface.GetIpcProvider<int, string, object>(
