@@ -50,16 +50,31 @@ It does the main story, class, job and role quests, side quests you pick, allied
 **Required:** [MappingTheRealm](https://github.com/PunishXIV/MappingTheRealm) for travel, [TextAdvance](https://github.com/NightmareXIV/TextAdvance) for dialogue, and [Boss Mod](https://github.com/awgil/ffxiv_bossmod) (recommended) or [Wrath Combo](https://github.com/PunishXIV/WrathCombo) for combat, unless you fight yourself.
 
 > [!WARNING]
-> Forks of Boss Mod are not supported. Questionable won't start while BossMod Reborn is loaded.
+> Upstream doesn't support forks of Boss Mod. This fork adds experimental BossMod Reborn support, described below. Never load Boss Mod and Reborn together.
 
 ## Fork notes (Isaiahfeldt/Questionable)
 
 This fork tracks upstream `new-main`; its version is upstream's with the last part raised by one.
 
-Version **16.1.0.7** merges upstream 16.1.0.6 (2026-12-27 sync) and retires both earlier fork patches:
+Version **16.1.0.7** merges upstream 16.1.0.6 (2026-12-27 sync). Upstream dropped ImageSharp and scales quest icons itself, so the earlier shared-texture icon patch is gone.
 
-- **BossMod Reborn support** is removed. It relied on Reborn's preset IPC, its combat rotations and its `ClearPresetOnCombatEnd` setting. The rotations and that setting are gone from Reborn 7.5.8.39, and its `main` branch has since removed the preset IPC too. Upstream now refuses to start while Reborn is loaded, so use the original Boss Mod.
-- **Shared-texture icons** are superseded. Upstream dropped ImageSharp and scales quest icons itself.
+### BossMod Reborn
+
+Reborn removed its combat rotations, so the earlier preset-based patch no longer works. With Reborn loaded instead of Boss Mod, Reborn now moves the character and **Wrath Combo attacks**. Pick Wrath Combo as the combat plugin on the Basics page.
+
+| | Reborn 7.5.8.39 | Later Reborn versions (`BossModReborn.*` IPC) |
+|---|---|---|
+| Quest fights in the open world | Yes | Yes |
+| Quest battles (solo duties) | No, do them yourself | Yes, Reborn also picks targets |
+
+Reborn's settings are only overridden temporarily and are released when the fight ends. On 7.5.8.39 its automovement is always switched off afterwards, because that version can't report whether it was on. The code is in `Questionable/External/RebornControl.cs`.
+
+To test in-game, with only Reborn and Wrath Combo loaded:
+
+1. Run a quest with an open-world fight. Check that the character walks to the enemy, dodges and attacks, and that automovement stops afterwards.
+2. Stop Questionable in the middle of a fight and check that Reborn's and Wrath Combo's settings return to normal.
+3. On a later Reborn version, run a quest battle on your own job and one where you play another character.
+4. Load only the original Boss Mod and check that it still works as before.
 
 In-game testing of this version is pending. AI assistance: earlier fork changes used OpenAI Codex; this sync used Claude Opus 5.6 through Claude Code.
 

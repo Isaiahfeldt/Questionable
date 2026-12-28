@@ -95,7 +95,7 @@ internal sealed class QuickAccessComponent
                 isNavmeshAvailable && ctrl))
             commandManager.ProcessCommand("/mtr rebuild");
 
-        bool isBossModAvailable = commandManager.Commands.ContainsKey("/vbm");
+        bool isBossModAvailable = commandManager.Commands.ContainsKey("/vbm") || commandManager.Commands.ContainsKey("/bmr");
         if (DrawMenuItem(_L("Clear Boss Mod maps (hold Ctrl)"),
                 isBossModAvailable
                     ? _L("Clear Boss Mod obstacle maps to fix pathfinding issues. Hold CTRL to enable this button.")

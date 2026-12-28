@@ -62,6 +62,13 @@ internal sealed class PluginConfigComponent
             }
         }.AsReadOnly();
 
+    private static readonly PluginInfo RebornPlugin = new("Boss Mod Reborn",
+        RebornControl.PluginName,
+        _L("Movement and boss mechanics (experimental, needs Wrath Combo)"),
+        new("https://github.com/FFXIV-CombatReborn/BossmodReborn"),
+        new("https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json"),
+        "/bmr");
+
     private static readonly IReadOnlyList<PluginInfo> RequiredPlugins =
     [
         new("MappingTheRealm",
@@ -228,7 +235,7 @@ internal sealed class PluginConfigComponent
 
         List<PluginInfo> required = RequiredWithCombat();
         DrawGroup(_L("Required"), required, installAll: true);
-        DrawGroup(_L("Optional"), [.. CombatPlugins.Values.Except(required), .. _recommendedPlugins], installAll: false);
+        DrawGroup(_L("Optional"), [.. CombatPlugins.Values.Select(WithReborn).Except(required), .. _recommendedPlugins], installAll: false);
     }
 
     private void DrawGroup(string label, IReadOnlyList<PluginInfo> plugins, bool installAll)
@@ -365,8 +372,12 @@ internal sealed class PluginConfigComponent
 
     private List<PluginInfo> RequiredWithCombat()
         => CombatPlugins.TryGetValue(_configuration.General.CombatModule, out PluginInfo? combat)
-            ? [.. RequiredPlugins.Union([combat])]
-            : [.. RequiredPlugins];
+            ? [.. RequiredPlugins.Union([combat]).Select(WithReborn)]
+            : [.. RequiredPlugins.Select(WithReborn)];
+
+    // A loaded Reborn takes Boss Mod's place; installing both breaks them.
+    private static PluginInfo WithReborn(PluginInfo plugin) =>
+        BossModIpc.UsesReborn && plugin.InternalName == "BossMod" ? RebornPlugin : plugin;
 
     private bool HasMissingRequiredPlugins()
         => RequiredWithCombat().Any(plugin => FindInstalledPlugin(plugin, requireLoaded: true) == null);

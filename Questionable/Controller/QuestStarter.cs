@@ -37,10 +37,10 @@ internal sealed class QuestStarter(
             return false;
         }
 
-        if (BossModIpc.IsRebornLoaded)
+        if (BossModIpc.RebornProblem(configuration.General.CombatModule) is { } problem)
         {
-            logger.LogWarning("Quest start {Label} blocked: Boss Mod Reborn is loaded", label);
-            chatGui.PrintError(BossModIpc.RebornLoaded.Shown, CommandHandler.MessageTag, CommandHandler.TagColor);
+            logger.LogWarning("Quest start {Label} blocked: {Reason}", label, problem.English);
+            chatGui.PrintError(problem.Shown, CommandHandler.MessageTag, CommandHandler.TagColor);
             return false;
         }
 

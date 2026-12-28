@@ -53,6 +53,7 @@ internal sealed class BossModIpc : Ipc, IDisposable
         _commandManager = commandManager;
         _logger = logger;
         _disposalTokens = EzIPC.Init(this, PluginName, SafeWrapper.None);
+        Reborn = new(commandManager, logger);
     }
 
     private readonly IChatGui _chatGui;
@@ -60,15 +61,19 @@ internal sealed class BossModIpc : Ipc, IDisposable
     private Session? _session;
     private bool _removePending;
 
-    public bool HasQuestBattle => _session is { IsQuestBattle: true };
-    public bool HasPendingCleanup => _session is { Stopping: true };
-    public string? CleanupReason => _session?.Reason?.Shown;
+    internal RebornControl Reborn { get; }
+
+    public bool HasQuestBattle => _session is { IsQuestBattle: true } || Reborn.HasQuestBattle;
+    public bool HasPendingCleanup => _session is { Stopping: true } || Reborn.HasPendingCleanup;
+    public string? CleanupReason => _session?.Reason?.Shown ?? Reborn.Reason?.Shown;
 
     // Boss Mod also returns null for multiple presets.
     public bool CanConfirmStopped
     {
         get
         {
+            if (Reborn.HasPendingCleanup)
+                return true;
             try
             {
                 return _session is { } session &&
@@ -86,6 +91,12 @@ internal sealed class BossModIpc : Ipc, IDisposable
     {
         if (!CanConfirmStopped)
             return false;
+
+        if (Reborn.HasPendingCleanup)
+        {
+            Reborn.Forget();
+            return true;
+        }
 
         // The old Boss Mod is gone; don't restore its snapshot into the new one.
         _session = null;
@@ -121,8 +132,22 @@ internal sealed class BossModIpc : Ipc, IDisposable
     // Reborn answers Boss Mod's IPC names too.
     public static bool IsRebornLoaded => IsPluginLoaded("BossModReborn");
 
-    internal static LocalText RebornLoaded =>
-        _LE("Boss Mod Reborn doesn't work with Questionable. Turn off Boss Mod Reborn and use Boss Mod, then start Questionable again.");
+    internal static bool UsesReborn => IsRebornLoaded && !IsPluginLoaded(PluginName);
+
+    private static LocalText BothLoaded =>
+        _LE("Boss Mod and Boss Mod Reborn are both on. Turn one of them off, then start Questionable again.");
+
+    private static LocalText RebornNeedsWrath =>
+        _LE("Boss Mod Reborn has no combat rotations. Pick Wrath Combo as your combat plugin on the Basics page, or use Boss Mod instead, then start Questionable again.");
+
+    internal static LocalText? RebornProblem(ECombatModule picked) => RebornProblem(IsRebornLoaded, IsPluginLoaded(PluginName), picked);
+
+    internal static LocalText? RebornProblem(bool reborn, bool bossMod, ECombatModule picked) => (reborn, bossMod) switch
+    {
+        (false, _) => null,
+        (true, true) => BothLoaded,
+        _ => picked == ECombatModule.BossMod ? RebornNeedsWrath : null,
+    };
 
     private PresetDefinition AddPreset(EPreset preset)
     {
@@ -166,9 +191,23 @@ internal sealed class BossModIpc : Ipc, IDisposable
         }
     }
 
-    public void SetActivePreset(EPreset preset) => ActivatePreset(preset, questBattle: false);
+    public void SetActivePreset(EPreset preset)
+    {
+        if (_session != null || !UsesReborn)
+            ActivatePreset(preset, questBattle: false);
+        else if (preset == EPreset.Passive)
+            Reborn.Start(questBattle: false);
+        else
+            throw new NeedsPlayerException(RebornNeedsWrath);
+    }
 
-    public void StartQuestBattle() => ActivatePreset(EPreset.QuestBattle, questBattle: true);
+    public void StartQuestBattle()
+    {
+        if (_session != null || !UsesReborn)
+            ActivatePreset(EPreset.QuestBattle, questBattle: true);
+        else
+            Reborn.Start(questBattle: true);
+    }
 
     private void ActivatePreset(EPreset preset, bool questBattle)
     {
@@ -218,7 +257,7 @@ internal sealed class BossModIpc : Ipc, IDisposable
         }
 
         if (IsRebornLoaded)
-            throw new NeedsPlayerException(RebornLoaded);
+            throw new NeedsPlayerException(BothLoaded);
         if (!ProviderAvailable())
             throw new NeedsPlayerException(_LE("Boss Mod isn't answering. Turn Boss Mod off and on again in /xlplugins, then restart Questionable."));
 
@@ -227,6 +266,11 @@ internal sealed class BossModIpc : Ipc, IDisposable
 
     public void VerifyPreset()
     {
+        if (Reborn.IsActive)
+        {
+            Reborn.Verify();
+            return;
+        }
         if (_session is not { } session)
             throw new TaskException(_LE("Questionable's BossMod preset is no longer active."));
         if (session.Stopping)
@@ -332,6 +376,8 @@ internal sealed class BossModIpc : Ipc, IDisposable
 
     public bool StopPreset()
     {
+        if (Reborn.IsActive)
+            return Reborn.Stop();
         if (_session is not { } session)
             return true;
         session.Stopping = true;
@@ -382,7 +428,13 @@ internal sealed class BossModIpc : Ipc, IDisposable
         _clearPreset() ||
         (_getActivePreset() == null && ActivePresetCount() is null or 0);
 
-    public void ClearObstacleMaps() => _commandManager.ProcessCommand("/vbm clear-maps");
+    public void ClearObstacleMaps()
+    {
+        if (UsesReborn)
+            Reborn.ClearObstacleMaps();
+        else
+            _commandManager.ProcessCommand("/vbm clear-maps");
+    }
 
     private bool ProviderAvailable()
     {
@@ -503,7 +555,7 @@ internal sealed class BossModIpc : Ipc, IDisposable
 
     public bool CanRunQuestBattle(ElementId questId, SinglePlayerDutyOptions? dutyOptions)
     {
-        if (!IsSupported())
+        if (UsesReborn ? !Reborn.CanRunQuestBattle() : !IsSupported())
             return false;
 
         if (!_configuration.SinglePlayerDuties.RunSoloInstancesWithBossMod)
@@ -522,7 +574,11 @@ internal sealed class BossModIpc : Ipc, IDisposable
         return dutyOptions.Enabled;
     }
 
-    public void Dispose() => DisposeAll(_disposalTokens);
+    public void Dispose()
+    {
+        DisposeAll(_disposalTokens);
+        Reborn.Dispose();
+    }
 
     public sealed class PresetDefinition(string name, string fileName)
     {
@@ -558,7 +614,7 @@ internal sealed class BossModModule
         if (configuration.General.CombatModule != ECombatModule.BossMod)
             return false;
 
-        return bossModIpc.IsSupported();
+        return !BossModIpc.IsRebornLoaded && bossModIpc.IsSupported();
     }
 
     public bool Start(CombatController.CombatData combatData)

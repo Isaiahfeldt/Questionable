@@ -7,7 +7,7 @@ using WrathCombo.API;
 namespace Questionable.External;
 
 [RegisterSingleton<ICombatModule, WrathComboModule>(Duplicate = DuplicateStrategy.Append)]
-internal sealed class WrathComboModule : ICombatModule, IDisposable
+internal sealed class WrathComboModule : ICombatModule, IQuestBattleRotation, IDisposable
 {
     public string Name => "Wrath Combo";
 
@@ -33,6 +33,7 @@ internal sealed class WrathComboModule : ICombatModule, IDisposable
         _configuration = configuration;
         _framework = framework;
         _bossModIpc = bossModIpc;
+        _bossModIpc.Reborn.Rotation = this;
 
         _callback =
             pluginInterface.GetIpcProvider<int, string, object>(
@@ -46,6 +47,11 @@ internal sealed class WrathComboModule : ICombatModule, IDisposable
             ECombatModule.WrathCombo)
             return false;
 
+        return IsReady();
+    }
+
+    public bool IsReady()
+    {
         try
         {
             return WrathIPCWrapper.IPCReady();
@@ -68,7 +74,7 @@ internal sealed class WrathComboModule : ICombatModule, IDisposable
         return false;
     }
 
-    private bool StartRotation()
+    public bool StartRotation()
     {
         if (_lease != null)
             return false;
@@ -198,7 +204,7 @@ internal sealed class WrathComboModule : ICombatModule, IDisposable
         return _bossModIpc.StopPreset() && released;
     }
 
-    private bool StopRotation()
+    public bool StopRotation()
     {
         try
         {
@@ -224,6 +230,11 @@ internal sealed class WrathComboModule : ICombatModule, IDisposable
     public void VerifyActive()
     {
         _bossModIpc.VerifyPreset();
+        VerifyRotation();
+    }
+
+    public void VerifyRotation()
+    {
         // Wrath Combo drops every lease on a job change and wants a new one (2979).
         if (_lease == null && _jobChanged)
             StartRotation();

@@ -263,7 +263,7 @@ internal sealed class QuestBattleConfigComponent : ConfigComponent, IDisposable
         bool useBossMod = DrawSwitch(_L("Run quest battles with Boss Mod"),
             () => Configuration.SinglePlayerDuties.RunSoloInstancesWithBossMod,
             value => Configuration.SinglePlayerDuties.RunSoloInstancesWithBossMod = value,
-            _L("Boss Mod fights every quest battle, whichever combat plugin you picked on the Basics page. Boss Mod forks (such as Reborn) don't work with Questionable."));
+            _L("Boss Mod fights every quest battle, whichever combat plugin you picked on the Basics page. With Boss Mod Reborn, it moves and targets while Wrath Combo attacks; this is experimental and needs a Reborn version newer than 7.5.8.39."));
 
         using (ImRaii.Disabled(!useBossMod))
         {
