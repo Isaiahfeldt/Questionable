@@ -1,332 +1,596 @@
 using System.Collections.ObjectModel;
-using Dalamud.Plugin.Ipc;
-using Questionable.Model.Questing;
-using static Questionable.External.IPCUtils;
+using Dalamud.Plugin.Ipc.Exceptions;
+
 namespace Questionable.External;
 
 [RegisterSingleton]
-internal sealed class BossModIpc
-(
-    IDalamudPluginInterface pluginInterface,
-    Configuration configuration,
-    TerritoryData territoryData,
-    ICommandManager commandManager) : Ipc
+internal sealed class BossModIpc : Ipc, IDisposable
 {
-    // Both implementations publish BossMod.* IPC. Never select one while both are loaded.
-    internal static string? SelectProvider(bool originalLoaded, bool rebornLoaded) =>
-        (originalLoaded, rebornLoaded) switch
-        {
-            (true, false) => "BossMod",
-            (false, true) => "BossModReborn",
-            _ => null
-        };
-
-    private bool IsProviderLoaded(string name) => pluginInterface.InstalledPlugins.Any(p => p.InternalName == name && p.IsLoaded);
-
-    private string? Provider => SelectProvider(
-        IsProviderLoaded("BossMod"), IsProviderLoaded("BossModReborn"));
-    public bool RebornSelected => Provider == "BossModReborn";
-    public bool ConflictingProviders => IsProviderLoaded("BossMod") && IsProviderLoaded("BossModReborn");
-    public override string InternalName => Provider ?? PluginName;
-    public override Version? GetVersion() => pluginInterface.InstalledPlugins
-        .FirstOrDefault(p => p.InternalName == Provider && p.IsLoaded)?.Version;
+    public override string InternalName => PluginName;
     public override bool IsReady() => IpcInvoke.SafeFunc(() =>
         {
-            if (!IsSupported()) return false;
-            var _ = _getActivePreset.InvokeFunc();
-            return GetVersion() != null;
+            var _ = _getActivePreset();
+            return IsLoaded();
         }, fallback: false);
     public enum EPreset
     {
         Overworld,
         QuestBattle,
-        NormalMovement
+        Passive
     }
 
     private const string PluginName = "BossMod";
+    private static LocalText ProviderLostReason => _LE("BossMod disappeared. Check its settings and stop its presets, then confirm it is stopped.");
 
     private static readonly ReadOnlyDictionary<EPreset, PresetDefinition> PresetDefinitions = new Dictionary<EPreset, PresetDefinition>
     {
         { EPreset.Overworld, new("Questionable", "Overworld") },
         { EPreset.QuestBattle, new("Questionable - Quest Battles", "QuestBattle") },
-        { EPreset.NormalMovement, new("Questionable - Normal Movement", "NormalMovement") }
+        { EPreset.Passive, new("Questionable - Passive", "Passive") }
     }.AsReadOnly();
-    private readonly ICallGateSubscriber<bool> _clearPreset = pluginInterface.GetIpcSubscriber<bool>($"{PluginName}.Presets.ClearActive");
 
-    private readonly ICallGateSubscriber<string, bool, bool> _createPreset = pluginInterface.GetIpcSubscriber<string, bool, bool>($"{PluginName}.Presets.Create");
-    private readonly ICallGateSubscriber<string?> _getActivePreset = pluginInterface.GetIpcSubscriber<string?>($"{PluginName}.Presets.GetActive");
-    private readonly ICallGateSubscriber<string, string?> _getPreset = pluginInterface.GetIpcSubscriber<string, string?>($"{PluginName}.Presets.Get");
-    private readonly ICallGateSubscriber<string, bool> _setPreset = pluginInterface.GetIpcSubscriber<string, bool>($"{PluginName}.Presets.SetActive");
-    private readonly ICallGateSubscriber<string, bool> _deletePreset = pluginInterface.GetIpcSubscriber<string, bool>($"{PluginName}.Presets.Delete");
-    private readonly ICallGateSubscriber<IReadOnlyList<string>, bool, IReadOnlyList<string>> _configuration =
-        pluginInterface.GetIpcSubscriber<IReadOnlyList<string>, bool, IReadOnlyList<string>>($"{PluginName}.Configuration");
+    private readonly Configuration _configuration;
+    private readonly TerritoryData _territoryData;
+    private readonly ICommandManager _commandManager;
+    private readonly ILogger<BossModIpc> _logger;
+    private readonly EzIPCDisposalToken[] _disposalTokens;
 
-    private bool _soloDutyZoneConfigured;
-    private string? _soloDutyProvider;
-    private bool _enableQuestBattlesOverridden;
-    private bool? _rebornClearPresetOnCombatEnd;
-    private readonly ICallGateSubscriber<List<string>, bool, List<string>> _rebornConfiguration =
-        pluginInterface.GetIpcSubscriber<List<string>, bool, List<string>>("BossMod.Configuration");
-    private readonly ICallGateSubscriber<bool> _clearTempMap =
-        pluginInterface.GetIpcSubscriber<bool>("BossMod.ObstacleMap.ClearTempMap");
+    [EzIPC("Presets.ClearActive")] private readonly Func<bool> _clearPreset = null!;
+    [EzIPC("Presets.Create")] private readonly Func<string, bool, bool> _createPreset = null!;
+    [EzIPC("Presets.GetActive")] private readonly Func<string?> _getActivePreset = null!;
+    [EzIPC("Presets.GetActiveList")] private readonly Func<List<string>> _getActivePresets = null!;
+    [EzIPC("Presets.Get")] private readonly Func<string, string?> _getPreset = null!;
+    [EzIPC("Presets.SetActive")] private readonly Func<string, bool> _setPreset = null!;
+    [EzIPC("Presets.Delete")] private readonly Func<string, bool> _deletePreset = null!;
+    [EzIPC("Configuration")] private readonly Func<IReadOnlyList<string>, bool, IReadOnlyList<string>> _configurationCommand = null!;
 
-    public bool IsSupported() => IpcInvoke.SafeFunc(() => Provider != null
-        && _getPreset.HasFunction && _createPreset.HasFunction && _getActivePreset.HasFunction
-        && _setPreset.HasFunction && _clearPreset.HasFunction && _deletePreset.HasFunction
-        && (RebornSelected ? _rebornConfiguration.HasFunction : _configuration.HasFunction), fallback: false);
-
-    private void RequireProvider()
+    public BossModIpc(Configuration configuration, TerritoryData territoryData, ICommandManager commandManager,
+        ILogger<BossModIpc> logger, IChatGui chatGui)
     {
-        if (!IsSupported())
-            throw new InvalidOperationException("Load exactly one supported Boss Mod or BossMod Reborn plugin before starting combat.");
-    }
-
-    internal static string AiOffCommand(bool reborn) => reborn ? "/bmrai off" : "/vbmai off";
-
-    private PresetDefinition ForProvider(PresetDefinition definition) => RebornSelected
-        ? new PresetDefinition(definition.Name + " - Reborn", definition.FileName)
-        : definition;
-
-    public PresetDefinition AddPreset(EPreset preset) => AddPreset(PresetDefinitions[preset]);
-    public PresetDefinition AddPreset(PresetDefinition definition, bool bulk = false)
-    {
-        RequireProvider();
-        definition = ForProvider(definition);
-        if (!bulk)
-            ClearObstacleMaps();
-        if (_getPreset.InvokeFunc(definition.Name) == null && !_createPreset.InvokeFunc(definition.Content, true))
-            throw new InvalidOperationException($"Unable to create BossMod preset '{definition.Name}'.");
-        return definition;
-    }
-
-    public void AddAllPresets(bool delete = false)
-    {
-        ClearObstacleMaps();
-        foreach (PresetDefinition definition in PresetDefinitions.Values)
+        _chatGui = chatGui;
+        _configuration = configuration;
+        _territoryData = territoryData;
+        _commandManager = commandManager;
+        _logger = logger;
+        _disposalTokens = EzIPC.Init(this, PluginName, SafeWrapper.None);
+        Reborn = new(commandManager, logger)
         {
-            if (delete)
-                DeletePreset(definition);
-            AddPreset(definition, bulk: true);
+            PickRotation = () => Rotations.GetValueOrDefault(_configuration.General.CombatModule) ??
+                Rotations.GetValueOrDefault(ECombatModule.WrathCombo),
+        };
+    }
+
+    private readonly IChatGui _chatGui;
+    private readonly HashSet<string> _written = [];
+    private Session? _session;
+    private bool _removePending;
+
+    internal RebornControl Reborn { get; }
+    internal Dictionary<ECombatModule, IQuestBattleRotation> Rotations { get; } = [];
+
+    public bool HasQuestBattle => _session is { IsQuestBattle: true } || Reborn.HasQuestBattle;
+    public bool HasPendingCleanup => _session is { Stopping: true } || Reborn.HasPendingCleanup;
+    public string? CleanupReason => _session?.Reason?.Shown ?? Reborn.Reason?.Shown;
+
+    // Boss Mod also returns null for multiple presets.
+    public bool CanConfirmStopped
+    {
+        get
+        {
+            if (Reborn.HasPendingCleanup)
+                return true;
+            try
+            {
+                return _session is { } session &&
+                    (session.ProviderLost || (session.ControlLost && session.Settings.All(x => !x.Pending))) &&
+                    ProviderAvailable() && ActivePresetCount() == 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
     }
 
-    public bool DeletePreset(EPreset preset) => DeletePreset(PresetDefinitions[preset]);
-
-    public bool DeletePreset(PresetDefinition definition)
+    public bool TryConfirmStopped()
     {
-        RequireProvider();
-        return _deletePreset.InvokeFunc(ForProvider(definition).Name);
+        if (!CanConfirmStopped)
+            return false;
+
+        if (Reborn.HasPendingCleanup)
+        {
+            Reborn.Forget();
+            return true;
+        }
+
+        // The old Boss Mod is gone; don't restore its snapshot into the new one.
+        _session = null;
+        TryRemovePresets();
+        return true;
+    }
+
+    public bool IsSupported()
+    {
+        try
+        {
+            _getActivePreset();
+            return true;
+        }
+        catch (Exception e)
+        {
+            return !IpcInvoke.IsMissing(e);
+        }
+    }
+
+    private int? ActivePresetCount()
+    {
+        try
+        {
+            return _getActivePresets().Count;
+        }
+        catch (Exception e) when (IpcInvoke.IsMissing(e))
+        {
+            return null;
+        }
+    }
+
+    // Reborn answers Boss Mod's IPC names too.
+    public static bool IsRebornLoaded => IsPluginLoaded("BossModReborn");
+
+    internal static bool UsesReborn => IsRebornLoaded && !IsPluginLoaded(PluginName);
+
+    private static LocalText BothLoaded =>
+        _LE("Boss Mod and Boss Mod Reborn are both on. Turn one of them off, then start Questionable again.");
+
+    private static LocalText RebornCantAttack =>
+        _LE("Boss Mod Reborn has no combat rotations. Pick Rotation Solver Reborn or Wrath Combo as your combat plugin on the Basics page, or use Boss Mod instead, then start Questionable again.");
+
+    internal static LocalText? RebornProblem(ECombatModule picked) => RebornProblem(IsRebornLoaded, IsPluginLoaded(PluginName), picked);
+
+    internal static LocalText? RebornProblem(bool reborn, bool bossMod, ECombatModule picked) => (reborn, bossMod) switch
+    {
+        (false, _) => null,
+        (true, true) => BothLoaded,
+        _ => picked == ECombatModule.BossMod ? RebornCantAttack : null,
+    };
+
+    private PresetDefinition AddPreset(EPreset preset)
+    {
+        PresetDefinition definition = PresetDefinitions[preset];
+        ClearObstacleMaps();
+        if (!_written.Contains(definition.Name) || _getPreset(definition.Name) == null)
+        {
+            if (!_createPreset(definition.Content, true))
+                throw new TaskException(_LE("BossMod rejected creation of preset '{0}'.", definition.Name));
+            _written.Add(definition.Name);
+        }
+        return definition;
+    }
+
+    // Every create or delete rewrites Boss Mod's whole preset file.
+    public void RemovePresets()
+    {
+        _removePending = true;
+        TryRemovePresets();
+    }
+
+    public void KeepPresets() => _removePending = false;
+
+    private void TryRemovePresets()
+    {
+        if (!_removePending || _session != null)
+            return;
+        try
+        {
+            if (_written.Count > 0)
+            {
+                List<string> active = _getActivePresets();
+                foreach (string name in _written.Where(x => !active.Contains(x)))
+                    _deletePreset(name);
+                _written.Clear();
+            }
+            _removePending = false;
+        }
+        catch (Exception)
+        {
+        }
     }
 
     public void SetActivePreset(EPreset preset)
     {
-        PresetDefinition definition = AddPreset(preset);
-        commandManager.ProcessCommand(AiOffCommand(RebornSelected));
-        if (!_setPreset.InvokeFunc(definition.Name))
-            throw new InvalidOperationException($"Unable to activate BossMod preset '{definition.Name}'.");
+        if (_session != null || !UsesReborn)
+            ActivatePreset(preset, questBattle: false);
+        else if (preset == EPreset.Passive)
+            Reborn.Start(questBattle: false);
+        else
+            throw new NeedsPlayerException(RebornCantAttack);
     }
 
-    public void SetPresetForSoloDuty(EPreset preset)
+    public void StartQuestBattle()
     {
-        UnsetBasicSettings();
-        ConfigureZoneForQuestBattle();
-        SetActivePreset(preset);
+        if (_session != null || !UsesReborn)
+            ActivatePreset(EPreset.QuestBattle, questBattle: true);
+        else
+            Reborn.Start(questBattle: true);
     }
 
-    // i guess we're doing plugin subtweeting now
-    public void UnsetBasicSettings()
+    private void ActivatePreset(EPreset preset, bool questBattle)
     {
-        if (configuration.Advanced.BMRestoreMovement && IsSupported())
+        Session session = Acquire(questBattle);
+        try
         {
-            if (RebornSelected)
-                _rebornConfiguration.InvokeFunc(["ActionTweaksConfig", "PreventMovingWhileCasting", "false"], false);
-            else
-                _configuration.InvokeFunc(["ActionTweaksConfig", "PreventMovingWhileCasting", "false"], false);
-        }
-    }
-
-    public void LoadPresets()
-    {
-        ClearActivePresets();
-    }
-
-    public void ClearActivePresets()
-    {
-        if (!IsSupported()) return;
-        string? activePreset = _getActivePreset.InvokeFunc();
-        if (activePreset == null)
-            return;
-
-        foreach (PresetDefinition definition in PresetDefinitions.Values)
-        {
-            if (ForProvider(definition).Name.Equals(activePreset, StringComparison.Ordinal))
+            OverrideSetting(session, "AutorotationConfig", "ClearPresetOnCombatEnd", false);
+            if (questBattle)
             {
-                _clearPreset.InvokeFunc();
-                return;
+                OverrideSetting(session, "AutorotationConfig", "ClearPresetOnDeath", false);
+                OverrideSetting(session, "ZoneModuleConfig", "EnableQuestBattles", true);
+            }
+            PresetDefinition definition = AddPreset(preset);
+            // Boss Mod's old AI fights the presets.
+            if (ReadSetting("AIConfig", "Enabled"))
+                WriteSetting("AIConfig", "Enabled", false);
+
+            string? previousExpected = session.ExpectedPreset;
+            bool previousPending = session.PresetPending;
+            session.ExpectedPreset = definition.Name;
+            session.PresetPending = true; // SetActive can apply its change and then throw.
+            if (!_setPreset(definition.Name))
+            {
+                session.ExpectedPreset = previousExpected;
+                session.PresetPending = previousPending;
+                throw new TaskException(_LE("BossMod rejected activation of preset '{0}'.", definition.Name));
             }
         }
+        catch (Exception e)
+        {
+            MarkFailed(session, e);
+            throw e is NeedsPlayerException || session.ProviderLost
+                ? new NeedsPlayerException(session.Reason!.Value, e)
+                : new TaskException(session.Reason!.Value, e);
+        }
     }
 
-    public void DisableSoloDutyPreset()
+    private Session Acquire(bool questBattle)
     {
-        ReleaseSoloDutyZone();
-        ClearActivePresets();
+        if (HasPendingCleanup)
+            throw new TaskException(_session?.Reason ?? _LE("Waiting for BossMod cleanup."));
+        if (_session != null)
+        {
+            VerifyPreset();
+            _session.IsQuestBattle |= questBattle;
+            return _session;
+        }
+
+        if (IsRebornLoaded)
+            throw new NeedsPlayerException(BothLoaded);
+        if (!ProviderAvailable())
+            throw new NeedsPlayerException(_LE("Boss Mod isn't answering. Turn Boss Mod off and on again in /xlplugins, then restart Questionable."));
+
+        return _session = new Session(questBattle);
     }
 
-    public void Cleanup()
+    public void VerifyPreset()
     {
-        if (!IsSupported()) return;
-        // Do not shut down an unrelated Reborn session when Questionable is disposed.
-        if (!RebornSelected || PresetDefinitions.Values.Any(definition =>
-                ForProvider(definition).Name == _getActivePreset.InvokeFunc())
-            || (_soloDutyZoneConfigured && _soloDutyProvider == Provider))
-            commandManager.ProcessCommand(AiOffCommand(RebornSelected));
-        ReleaseSoloDutyZone();
-        ClearActivePresets();
+        if (Reborn.IsActive)
+        {
+            Reborn.Verify();
+            return;
+        }
+        if (_session is not { } session)
+            throw new TaskException(_LE("Questionable's BossMod preset is no longer active."));
+        if (session.Stopping)
+            throw session.ControlLost || session.ProviderLost
+                ? new NeedsPlayerException(session.Reason!.Value)
+                : new TaskException(session.Reason!.Value);
+        try
+        {
+            EnsureProvider(session);
+            List<string> active = session.PresetPending ? _getActivePresets() : [];
+            EPresetCheck check = session.PresetPending
+                ? CheckPreset(active, session.ExpectedPreset, session.SwitchedBack)
+                : EPresetCheck.Ok;
+            if (check == EPresetCheck.SwitchBack)
+            {
+                session.SwitchedBack = true;
+                _logger.LogWarning("Another plugin switched BossMod away from {Preset} (active: {Active}); switching it back once",
+                    session.ExpectedPreset, PresetNames(active));
+                // Boss Mod re-adds its AI preset on every rebuild while its AI is on.
+                if (active.Contains(AiPreset) && ReadSetting("AIConfig", "Enabled"))
+                {
+                    WriteSetting("AIConfig", "Enabled", false);
+                    _chatGui.Print(_L("Boss Mod's AI was switched on during the fight; Questionable switched it off again, since it fights Questionable's preset."),
+                        CommandHandler.MessageTag, CommandHandler.TagColor);
+                }
+                if (_setPreset(session.ExpectedPreset!))
+                {
+                    active = _getActivePresets();
+                    check = CheckPreset(active, session.ExpectedPreset, session.SwitchedBack);
+                }
+            }
+            if (check != EPresetCheck.Ok)
+            {
+                session.ControlLost = true;
+                session.PresetPending = false;
+                throw new NeedsPlayerException(active.Contains(AiPreset)
+                    ? _LE("Boss Mod's AI was switched on during Questionable's fight (/vbm ai on). Switch it off with /vbm ai off, then restart Questionable.")
+                    : _LE("BossMod's active preset changed to {0}. Stop its presets, then confirm it is stopped.", PresetNames(active)));
+            }
+        }
+        catch (Exception e)
+        {
+            MarkFailed(session, e);
+            throw e is NeedsPlayerException || session.ProviderLost
+                ? new NeedsPlayerException(session.Reason!.Value, e)
+                : new TaskException(session.Reason!.Value, e);
+        }
     }
+
+    public void PollQuestBattle()
+    {
+        if (HasPendingCleanup)
+        {
+            if (!StopPreset())
+                throw new TaskException(_session?.Reason ?? _LE("Waiting for BossMod cleanup."));
+        }
+        else if (HasQuestBattle)
+            VerifyPreset();
+    }
+
+    public void StopQuestBattle()
+    {
+        if (HasQuestBattle && !StopPreset())
+            throw new TaskException(_session?.Reason ?? _LE("Waiting for BossMod cleanup."));
+    }
+
+    public bool PausePreset() => SetPaused(paused: true);
+
+    public bool ResumePreset() => SetPaused(paused: false);
+
+    private bool SetPaused(bool paused)
+    {
+        if (_session is not { } session)
+            return false;
+        try
+        {
+            VerifyPreset();
+            if (paused)
+            {
+                if (session.PausedPreset != null)
+                    return true;
+                session.PausedPreset = session.ExpectedPreset ??
+                    throw new TaskException(_LE("Questionable has no BossMod preset to pause."));
+            }
+            string? desired = paused ? null : session.PausedPreset ??
+                throw new TaskException(_LE("Questionable has no paused BossMod preset to resume."));
+            session.ExpectedPreset = desired;
+            bool accepted = desired == null ? ClearPreset() : _setPreset(desired);
+            if (!accepted ||
+                (ActivePresetCount() > 1) ||
+                !string.Equals(_getActivePreset(), desired, StringComparison.Ordinal))
+                throw new TaskException(_LE("BossMod rejected the combat item rotation change."));
+            if (!paused)
+                session.PausedPreset = null;
+            return true;
+        }
+        catch (Exception e)
+        {
+            MarkFailed(session, e);
+            return false;
+        }
+    }
+
+    public bool StopPreset()
+    {
+        if (Reborn.IsActive)
+            return Reborn.Stop();
+        if (_session is not { } session)
+            return true;
+        session.Stopping = true;
+        try
+        {
+            EnsureProvider(session);
+            if (session.PresetPending)
+            {
+                if (!ClearPreset())
+                    throw new TaskException(_LE("BossMod rejected turning its presets off."));
+                session.PresetPending = false;
+            }
+        }
+        catch (Exception e)
+        {
+            MarkFailed(session, e);
+        }
+
+        bool settingsRestored = !session.ProviderLost && RestoreSettings(session);
+        if (session.ProviderLost || session.ControlLost || session.PresetPending || !settingsRestored)
+            return false;
+        _session = null;
+        TryRemovePresets();
+        return true;
+    }
+
+    internal enum EPresetCheck
+    {
+        Ok,
+        SwitchBack,
+        Lost,
+    }
+
+    private const string AiPreset = "VBM Multibox";
+
+    internal static string PresetNames(IReadOnlyList<string> active) =>
+        active.Count == 0 ? "no preset" : string.Join(", ", active.Select(x => $"'{x}'"));
+
+    internal static EPresetCheck CheckPreset(IReadOnlyList<string> active, string? expected, bool switchedBack)
+    {
+        if (active.Count <= 1 && string.Equals(active.Count == 1 ? active[0] : null, expected, StringComparison.Ordinal))
+            return EPresetCheck.Ok;
+        return switchedBack || expected == null ? EPresetCheck.Lost : EPresetCheck.SwitchBack;
+    }
+
+    // False also means no preset was active.
+    private bool ClearPreset() =>
+        _clearPreset() ||
+        (_getActivePreset() == null && ActivePresetCount() is null or 0);
 
     public void ClearObstacleMaps()
     {
-        if (!IsSupported()) return;
-        if (RebornSelected)
-        {
-            // Reborn has no clear-maps chat command; use its temporary-map API.
-            if (_clearTempMap.HasFunction)
-                _clearTempMap.InvokeFunc();
-        }
+        if (UsesReborn)
+            Reborn.ClearObstacleMaps();
         else
-            commandManager.ProcessCommand("/vbm clear-maps");
+            _commandManager.ProcessCommand("/vbm clear-maps");
     }
 
-    private void ConfigureZoneForQuestBattle()
+    private bool ProviderAvailable()
     {
-        RequireProvider();
-        if (_soloDutyProvider != Provider)
+        bool available;
+        try
         {
-            _soloDutyZoneConfigured = false;
-            _enableQuestBattlesOverridden = false;
-            _rebornClearPresetOnCombatEnd = null;
-            _soloDutyProvider = Provider;
+            available = IsLoaded() && IsSupported();
         }
-        if (!_soloDutyZoneConfigured)
+        catch (Exception)
         {
-            if (RebornSelected)
-            {
-                _rebornClearPresetOnCombatEnd = ReadRebornSetting("AutorotationConfig", "ClearPresetOnCombatEnd");
-                SetRebornSetting("AutorotationConfig", "ClearPresetOnCombatEnd", false);
-            }
-            else
-                commandManager.ProcessCommand("/vbm cfg Autorotation ClearPresetOnCombatEnd false");
-            _soloDutyZoneConfigured = true;
+            available = false;
         }
-
-        bool? enableQuestBattles = TryGetEnableQuestBattles();
-        if (enableQuestBattles is not true)
-            SetEnableQuestBattles(enabled: true);
-        _enableQuestBattlesOverridden |= enableQuestBattles == false;
+        if (!available && _session is { } session)
+        {
+            session.ProviderLost = session.Stopping = true;
+            session.Reason = ProviderLostReason;
+        }
+        return available;
     }
 
-    private void ReleaseSoloDutyZone()
+    private void EnsureProvider(Session session)
     {
-        // Settings captured from one implementation must never be written to the other.
-        if (!IsSupported() || _soloDutyProvider != Provider)
+        if (session.ProviderLost || !ProviderAvailable())
         {
-            _soloDutyZoneConfigured = false;
-            _enableQuestBattlesOverridden = false;
-            _rebornClearPresetOnCombatEnd = null;
-            _soloDutyProvider = null;
+            session.ProviderLost = true;
+            throw new NeedsPlayerException(ProviderLostReason);
+        }
+    }
+
+    private void MarkFailed(Session session, Exception exception)
+    {
+        session.Stopping = true;
+        if (!ProviderAvailable())
+            session.ProviderLost = true;
+        session.Reason = session.ProviderLost
+            ? ProviderLostReason
+            : TaskException.TextOf(exception);
+    }
+
+    private void OverrideSetting(Session session, string type, string field, bool value)
+    {
+        if (session.Settings.Any(x => x.Type == type && x.Field == field))
             return;
-        }
-        if (_enableQuestBattlesOverridden)
+        EnsureProvider(session);
+        bool previous = ReadSetting(type, field);
+        var setting = new SettingOverride(type, field, previous, value);
+        session.Settings.Add(setting);
+        if (previous != value)
         {
-            SetEnableQuestBattles(enabled: false);
-            _enableQuestBattlesOverridden = false;
+            setting.Pending = true; // A throwing IPC can still have applied the value.
+            WriteSetting(type, field, value);
         }
-
-        if (RebornSelected && _rebornClearPresetOnCombatEnd is { } original)
-            SetRebornSetting("AutorotationConfig", "ClearPresetOnCombatEnd", original);
-        _rebornClearPresetOnCombatEnd = null;
-        _soloDutyZoneConfigured = false;
-        _soloDutyProvider = null;
     }
 
-    private bool ReadRebornSetting(string config, string field)
+    private bool RestoreSettings(Session session)
     {
-        var result = _rebornConfiguration.InvokeFunc([config, field], false);
-        if (result.Count == 1 && bool.TryParse(result[0], out bool value)) return value;
-        throw new InvalidOperationException($"Unable to read Reborn setting {config}.{field}: {string.Join("; ", result)}");
-    }
-
-    private void SetRebornSetting(string config, string field, bool value)
-    {
-        var result = _rebornConfiguration.InvokeFunc([config, field, value ? "true" : "false"], false);
-        if (result.Count != 0)
-            throw new InvalidOperationException($"Unable to set Reborn setting {config}.{field}: {string.Join("; ", result)}");
-    }
-
-    private bool? TryGetEnableQuestBattles()
-    {
-        if (RebornSelected)
-            return ReadRebornSetting("ZoneModuleConfig", "EnableQuestBattles");
-        if (!_configuration.HasFunction)
-            return null;
-
-        return IpcInvoke.SafeFunc(() =>
+        foreach (SettingOverride setting in session.Settings.Where(x => x.Pending))
         {
-            IReadOnlyList<string> result = _configuration.InvokeFunc(
-                ["cfg", "ZoneModuleConfig", "EnableQuestBattles"], false);
-            if (result.Count == 0)
-                return (bool?)null;
-
-            return bool.TryParse(result[0], out bool value) ? value : null;
-        }, fallback: null);
+            try
+            {
+                EnsureProvider(session);
+                if (ReadSetting(setting.Type, setting.Field) == setting.Applied)
+                    WriteSetting(setting.Type, setting.Field, setting.Previous);
+                setting.Pending = false;
+            }
+            catch (Exception e)
+            {
+                MarkFailed(session, e);
+                if (session.ProviderLost)
+                    break;
+            }
+        }
+        return session.Settings.All(x => !x.Pending);
     }
 
-    private void SetEnableQuestBattles(bool enabled)
+    private bool ReadSetting(string type, string field)
     {
-        if (RebornSelected)
-            SetRebornSetting("ZoneModuleConfig", "EnableQuestBattles", enabled);
-        else
-            commandManager.ProcessCommand(enabled
-                ? "/vbm cfg ZoneModuleConfig EnableQuestBattles true"
-                : "/vbm cfg ZoneModuleConfig EnableQuestBattles false");
+        // This endpoint takes the command without "cfg".
+        IReadOnlyList<string> result = _configurationCommand([type, field], false);
+        if (result.Count != 1 || !bool.TryParse(result[0], out bool value))
+        {
+            if (Svc.PluginInterface.InstalledPlugins.Any(x => x.InternalName == "BossModReborn"))
+                throw new NeedsPlayerException(_LE("Boss Mod Reborn didn't unload cleanly and still answers Boss Mod's calls. Restart the game, then restart Questionable."));
+            throw new TaskException(_LE("Unable to read BossMod setting {0}.{1}.", type, field));
+        }
+        return value;
     }
 
-    public bool IsConfiguredToRunSoloInstance(ElementId questId, SinglePlayerDutyOptions? dutyOptions)
+    private void WriteSetting(string type, string field, bool value)
     {
-        if (!IsSupported())
+        IReadOnlyList<string> result = _configurationCommand([type, field, value ? "true" : "false"], false);
+        if (result.Count != 0 || ReadSetting(type, field) != value)
+            throw new TaskException(_LE("BossMod rejected setting {0}.{1} to {2}.", type, field, value));
+    }
+
+    private sealed class Session(bool questBattle)
+    {
+        public bool SwitchedBack { get; set; }
+        public string? ExpectedPreset { get; set; }
+        public string? PausedPreset { get; set; }
+        public bool PresetPending { get; set; }
+        public bool IsQuestBattle { get; set; } = questBattle;
+        public bool Stopping { get; set; }
+        public bool ProviderLost { get; set; }
+        public bool ControlLost { get; set; }
+        public LocalText? Reason { get; set; }
+        public List<SettingOverride> Settings { get; } = [];
+    }
+
+    private sealed class SettingOverride(string type, string field, bool previous, bool applied)
+    {
+        public string Type { get; } = type;
+        public string Field { get; } = field;
+        public bool Previous { get; } = previous;
+        public bool Applied { get; } = applied;
+        public bool Pending { get; set; }
+    }
+
+    public bool CanRunQuestBattle(ElementId questId, SinglePlayerDutyOptions? dutyOptions)
+    {
+        if (UsesReborn ? !Reborn.CanRunQuestBattle() : !IsSupported())
             return false;
 
-        if (!configuration.SinglePlayerDuties.RunSoloInstancesWithBossMod)
+        if (!_configuration.SinglePlayerDuties.RunSoloInstancesWithBossMod)
             return false;
 
         dutyOptions ??= new();
-        if (!territoryData.TryGetContentFinderConditionForSoloInstance(questId, dutyOptions.Index, out TerritoryData.ContentFinderConditionData? cfcData))
+        if (!_territoryData.TryGetQuestBattleCfc(questId, dutyOptions.Index, out TerritoryData.CfcData? cfcData))
             return false;
 
-        if (configuration.SinglePlayerDuties.BlacklistedSinglePlayerDutyCfcIds.Contains(cfcData.ContentFinderConditionId))
+        if (_configuration.SinglePlayerDuties.BlacklistedSinglePlayerDutyCfcIds.Contains(cfcData.Id))
             return false;
 
-        if (configuration.SinglePlayerDuties.WhitelistedSinglePlayerDutyCfcIds.Contains(cfcData.ContentFinderConditionId))
+        if (_configuration.SinglePlayerDuties.WhitelistedSinglePlayerDutyCfcIds.Contains(cfcData.Id))
             return true;
 
         return dutyOptions.Enabled;
     }
 
+    public void Dispose()
+    {
+        DisposeAll(_disposalTokens);
+        Reborn.Dispose();
+    }
+
     public sealed class PresetDefinition(string name, string fileName)
     {
         public string Name { get; } = name;
-        public string FileName { get; } = fileName;
-        public string Content { get; } = RenamePreset(LoadPreset(fileName), name);
+        public string Content { get; } = Load(fileName);
 
-        private static string RenamePreset(string content, string presetName)
-        {
-            var json = System.Text.Json.Nodes.JsonNode.Parse(content)!;
-            json[nameof(Name)] = presetName;
-            return json.ToJsonString();
-        }
-
-        public static string LoadPreset(string name)
+        public static string Load(string name)
         {
             Stream stream =
                 typeof(BossModIpc).Assembly.GetManifestResourceStream(
@@ -335,5 +599,95 @@ internal sealed class BossModIpc
             using StreamReader reader = new(stream);
             return reader.ReadToEnd();
         }
+    }
+}
+
+[RegisterSingleton<ICombatModule, BossModModule>(Duplicate = DuplicateStrategy.Append)]
+internal sealed class BossModModule
+(
+    ILogger<BossModModule> logger,
+    BossModIpc bossModIpc,
+    Configuration configuration,
+    IFramework framework) : ICombatModule, IDisposable
+{
+    public string Name => "Boss Mod";
+
+    public bool MovesPlayer => true;
+
+    public bool CanHandleFight(CombatController.CombatData combatData)
+    {
+        if (configuration.General.CombatModule != ECombatModule.BossMod)
+            return false;
+
+        return !BossModIpc.IsRebornLoaded && bossModIpc.IsSupported();
+    }
+
+    public bool Start(CombatController.CombatData combatData)
+    {
+        try
+        {
+            bossModIpc.SetActivePreset(BossModIpc.EPreset.Overworld);
+            return true;
+        }
+        catch (IpcError e)
+        {
+            logger.LogWarning(e, "Could not start combat");
+            return false;
+        }
+    }
+
+    public bool Pause() => bossModIpc.PausePreset();
+
+    public bool Resume() => bossModIpc.ResumePreset();
+
+    public bool Stop()
+    {
+        try
+        {
+            return bossModIpc.StopPreset();
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Could not turn off combat");
+            return false;
+        }
+    }
+
+    public void Update(IGameObject gameObject)
+    {
+    }
+
+    public void VerifyActive() => bossModIpc.VerifyPreset();
+
+    public bool CanAttack(IBattleNpc target) => true;
+
+    public void Dispose() => IpcInvoke.TryOnFrameworkThread(framework, () =>
+    {
+        Stop();
+        bossModIpc.RemovePresets();
+    }, logger);
+}
+
+[RegisterSingleton]
+internal sealed class BossModPresetCleanup : IDisposable
+{
+    private readonly QuestController _questController;
+    private readonly BossModIpc _bossModIpc;
+
+    public BossModPresetCleanup(QuestController questController, BossModIpc bossModIpc)
+    {
+        _questController = questController;
+        _bossModIpc = bossModIpc;
+        _questController.AutomationTypeChanged += OnAutomationTypeChanged;
+    }
+
+    public void Dispose() => _questController.AutomationTypeChanged -= OnAutomationTypeChanged;
+
+    private void OnAutomationTypeChanged(object? sender, AutomationEventArgs e)
+    {
+        if (e.AutomationType == QuestController.EAutomationType.Manual)
+            _bossModIpc.RemovePresets();
+        else
+            _bossModIpc.KeepPresets();
     }
 }
