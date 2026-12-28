@@ -137,8 +137,8 @@ internal sealed class BossModIpc : Ipc, IDisposable
     private static LocalText BothLoaded =>
         _LE("Boss Mod and Boss Mod Reborn are both on. Turn one of them off, then start Questionable again.");
 
-    private static LocalText RebornNeedsWrath =>
-        _LE("Boss Mod Reborn has no combat rotations. Pick Wrath Combo as your combat plugin on the Basics page, or use Boss Mod instead, then start Questionable again.");
+    private static LocalText RebornCantAttack =>
+        _LE("Boss Mod Reborn has no combat rotations. Pick Rotation Solver Reborn or Wrath Combo as your combat plugin on the Basics page, or use Boss Mod instead, then start Questionable again.");
 
     internal static LocalText? RebornProblem(ECombatModule picked) => RebornProblem(IsRebornLoaded, IsPluginLoaded(PluginName), picked);
 
@@ -146,7 +146,7 @@ internal sealed class BossModIpc : Ipc, IDisposable
     {
         (false, _) => null,
         (true, true) => BothLoaded,
-        _ => picked == ECombatModule.BossMod ? RebornNeedsWrath : null,
+        _ => picked == ECombatModule.BossMod ? RebornCantAttack : null,
     };
 
     private PresetDefinition AddPreset(EPreset preset)
@@ -198,7 +198,7 @@ internal sealed class BossModIpc : Ipc, IDisposable
         else if (preset == EPreset.Passive)
             Reborn.Start(questBattle: false);
         else
-            throw new NeedsPlayerException(RebornNeedsWrath);
+            throw new NeedsPlayerException(RebornCantAttack);
     }
 
     public void StartQuestBattle()
@@ -555,7 +555,10 @@ internal sealed class BossModIpc : Ipc, IDisposable
 
     public bool CanRunQuestBattle(ElementId questId, SinglePlayerDutyOptions? dutyOptions)
     {
-        if (UsesReborn ? !Reborn.CanRunQuestBattle() : !IsSupported())
+        // With Rotation Solver, Questionable leaves Reborn alone.
+        if (UsesReborn
+                ? _configuration.General.CombatModule == ECombatModule.RotationSolverReborn || !Reborn.CanRunQuestBattle()
+                : !IsSupported())
             return false;
 
         if (!_configuration.SinglePlayerDuties.RunSoloInstancesWithBossMod)

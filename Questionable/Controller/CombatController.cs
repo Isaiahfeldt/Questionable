@@ -87,6 +87,7 @@ internal sealed class CombatController : IDisposable
     {
         [ECombatModule.BossMod] = ("Boss Mod", "BossMod"),
         [ECombatModule.WrathCombo] = ("Wrath Combo", "WrathCombo"),
+        [ECombatModule.RotationSolverReborn] = ("Rotation Solver Reborn", RotationSolverModule.PluginName),
     };
 
     internal static LocalText CantFightMessage =>

@@ -177,6 +177,7 @@ public sealed class RebornControlTests : IDisposable
     [InlineData(true, true, ECombatModule.WrathCombo, false)]
     [InlineData(true, false, ECombatModule.BossMod, false)]
     [InlineData(true, false, ECombatModule.WrathCombo, true)]
+    [InlineData(true, false, ECombatModule.RotationSolverReborn, true)]
     [InlineData(true, false, ECombatModule.None, true)]
     public void Start_AllowedWithPlugins(bool reborn, bool bossMod, ECombatModule picked, bool allowed) =>
         Assert.Equal(allowed, BossModIpc.RebornProblem(reborn, bossMod, picked) == null);

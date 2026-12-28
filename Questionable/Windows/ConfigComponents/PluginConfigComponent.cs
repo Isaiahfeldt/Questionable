@@ -59,12 +59,21 @@ internal sealed class PluginConfigComponent
                     new(PunishRepositoryUrl),
                     "/wrath",
                     MirrorUrls: PunishMirrors)
+            },
+            {
+                ECombatModule.RotationSolverReborn,
+                new("Rotation Solver Reborn",
+                    RotationSolverModule.PluginName,
+                    _L("Combat rotations, instead of Boss Mod's (experimental)"),
+                    new("https://github.com/FFXIV-CombatReborn/RotationSolverReborn"),
+                    new("https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json"),
+                    "/rsr")
             }
         }.AsReadOnly();
 
     private static readonly PluginInfo RebornPlugin = new("Boss Mod Reborn",
         RebornControl.PluginName,
-        _L("Movement and boss mechanics (experimental, needs Wrath Combo)"),
+        _L("Movement and boss mechanics (experimental, needs another combat plugin)"),
         new("https://github.com/FFXIV-CombatReborn/BossmodReborn"),
         new("https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json"),
         "/bmr");
@@ -197,7 +206,7 @@ internal sealed class PluginConfigComponent
 
     internal void DrawCombatPicker()
     {
-        ECombatModule[] modules = [ECombatModule.None, ECombatModule.BossMod, ECombatModule.WrathCombo];
+        ECombatModule[] modules = [ECombatModule.None, ECombatModule.BossMod, ECombatModule.WrathCombo, ECombatModule.RotationSolverReborn];
         string[] labels =
             [.. modules.Select(x => x == ECombatModule.None ? _L("None (fight yourself)") : CombatPlugins[x].DisplayName)];
         using (ImRaii.Disabled(_combatController.IsRunning))
@@ -213,7 +222,7 @@ internal sealed class PluginConfigComponent
                     _configuration.General.CombatModule = modules[i];
                     _pluginInterface.SavePluginConfig(_configuration);
                 }
-            }, _L("Questionable is built and tested with Boss Mod. Wrath Combo is there for compatibility and testing."));
+            }, _L("Questionable is built and tested with Boss Mod. Wrath Combo is there for compatibility and testing. With Rotation Solver Reborn, Questionable walks to enemies but doesn't dodge."));
         }
 
         if (!IsCombatPluginReady())

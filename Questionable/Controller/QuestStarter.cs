@@ -48,7 +48,7 @@ internal sealed class QuestStarter(
         {
             configuration.General.CombatPluginRemoved = false;
             pluginInterface.SavePluginConfig(configuration);
-            chatGui.Print(_L("Rotation Solver Reborn no longer works with Questionable, so your combat plugin is now Boss Mod. You can pick another one on the Basics page."),
+            chatGui.Print(_L("Your saved combat plugin no longer works with Questionable, so your combat plugin is now Boss Mod. You can pick another one on the Basics page."),
                 CommandHandler.MessageTag, CommandHandler.TagColor);
         }
 

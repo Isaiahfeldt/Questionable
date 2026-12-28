@@ -47,7 +47,7 @@ It does the main story, class, job and role quests, side quests you pick, allied
 
 ## Companion plugins
 
-**Required:** [MappingTheRealm](https://github.com/PunishXIV/MappingTheRealm) for travel, [TextAdvance](https://github.com/NightmareXIV/TextAdvance) for dialogue, and [Boss Mod](https://github.com/awgil/ffxiv_bossmod) (recommended) or [Wrath Combo](https://github.com/PunishXIV/WrathCombo) for combat, unless you fight yourself.
+**Required:** [MappingTheRealm](https://github.com/PunishXIV/MappingTheRealm) for travel, [TextAdvance](https://github.com/NightmareXIV/TextAdvance) for dialogue, and [Boss Mod](https://github.com/awgil/ffxiv_bossmod) (recommended), [Wrath Combo](https://github.com/PunishXIV/WrathCombo) or, in this fork, [Rotation Solver Reborn](https://github.com/FFXIV-CombatReborn/RotationSolverReborn) for combat, unless you fight yourself.
 
 > [!WARNING]
 > Upstream doesn't support forks of Boss Mod. This fork adds experimental BossMod Reborn support, described below. Never load Boss Mod and Reborn together.
@@ -60,16 +60,23 @@ Version **16.1.0.7** merges upstream 16.1.0.6 (2026-12-27 sync). Upstream droppe
 
 ### BossMod Reborn
 
-Reborn removed its combat rotations, so the earlier preset-based patch no longer works. With Reborn loaded instead of Boss Mod, Reborn now moves the character and **Wrath Combo attacks**. Pick Wrath Combo as the combat plugin on the Basics page.
+Reborn removed its combat rotations, so the earlier preset-based patch no longer works. Questionable now starts with Reborn loaded instead of Boss Mod, as long as another plugin attacks. Pick it on the Basics page:
 
-| | Reborn 7.5.8.39 | Later Reborn versions (`BossModReborn.*` IPC) |
+| | Rotation Solver Reborn | Wrath Combo |
 |---|---|---|
-| Quest fights in the open world | Yes | Yes |
-| Quest battles (solo duties) | No, do them yourself | Yes, Reborn also picks targets |
+| Reborn | Left alone, so its radar and hints work as usual | Moves the character and dodges |
+| Quest fights in the open world | Yes, Questionable walks to the enemy but doesn't dodge | Yes |
+| Quest battles (solo duties) | No, do them yourself | Only on Reborn versions newer than 7.5.8.39 |
 
-Reborn's settings are only overridden temporarily and are released when the fight ends. On 7.5.8.39 its automovement is always switched off afterwards, because that version can't report whether it was on. The code is in `Questionable/External/RebornControl.cs`.
+Dungeons and trials go to AutoDuty, which controls Reborn, Rotation Solver and vnavmesh itself. AutoDuty needs vnavmesh loaded, next to the MappingTheRealm that Questionable travels with.
 
-To test in-game, with only Reborn and Wrath Combo loaded:
+Upstream removed Rotation Solver; this fork adds it back in `Questionable/External/RotationSolverModule.cs`. It is switched off after each fight, even if you had turned it on yourself.
+
+With Wrath Combo, Reborn's settings are only overridden temporarily and are released when the fight ends. On 7.5.8.39 its automovement is always switched off afterwards, because that version can't report whether it was on. The code is in `Questionable/External/RebornControl.cs`.
+
+To test in-game with Reborn and Rotation Solver: run a quest with an open-world fight, and check that the character walks to the enemy, Rotation Solver attacks it, and it switches off afterwards.
+
+To test in-game with Reborn and Wrath Combo:
 
 1. Run a quest with an open-world fight. Check that the character walks to the enemy, dodges and attacks, and that automovement stops afterwards.
 2. Stop Questionable in the middle of a fight and check that Reborn's and Wrath Combo's settings return to normal.

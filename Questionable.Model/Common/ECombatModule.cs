@@ -8,8 +8,8 @@ public enum ECombatModule
 {
     None,
     BossMod,
-    WrathCombo
-    // 3 was Rotation Solver Reborn and is still in old settings; don't reuse it.
+    WrathCombo,
+    RotationSolverReborn
 }
 
 public sealed class CombatModuleConverter() : EnumConverter<ECombatModule>();
